@@ -1,0 +1,10 @@
+.venv/
+data/embeddings.json
+data/similarity_map.json
+secret.txt
+scripts/generate_prompt.py
+explain.md
+images/
+__pycache__/
+*.pyc
+.DS_Store

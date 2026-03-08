@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Suno Prompt Generator</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f0f0f;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px;
+    }
+
+    h1 {
+      font-size: 1.1rem;
+      font-weight: 400;
+      letter-spacing: 0.1em;
+      color: #888;
+      margin-bottom: 8px;
+    }
+
+    /* --- Progress bar --- */
+    #progress {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 40px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #333;
+      transition: background 0.3s;
+    }
+
+    .dot.filled { background: #c8a96e; }
+    .dot.current { background: #fff; }
+
+    /* --- Image grid --- */
+    #grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .card {
+      position: relative;
+      aspect-ratio: 4/3;
+      cursor: pointer;
+      overflow: hidden;
+      border-radius: 6px;
+      border: 2px solid transparent;
+      transition: border-color 0.2s, transform 0.15s;
+    }
+
+    .card:hover { transform: scale(1.02); border-color: #888; }
+    .card.selected { border-color: #c8a96e; }
+
+    .card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }
+
+    .card .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(200, 169, 110, 0);
+      transition: background 0.2s;
+    }
+
+    .card.selected .overlay { background: rgba(200, 169, 110, 0.18); }
+
+    /* --- Selected strip --- */
+    #selected-strip {
+      display: flex;
+      gap: 8px;
+      margin-top: 32px;
+      min-height: 60px;
+      align-items: center;
+    }
+
+    .thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: 4px;
+      object-fit: cover;
+      border: 2px solid #c8a96e;
+      opacity: 0;
+      transform: scale(0.8);
+      transition: opacity 0.3s, transform 0.3s;
+    }
+
+    .thumb.show { opacity: 1; transform: scale(1); }
+
+    /* --- Result screen --- */
+    #result {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    #result h2 { font-size: 1rem; color: #888; font-weight: 400; letter-spacing: 0.1em; }
+
+    #selected-images {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    #selected-images img {
+      width: 120px;
+      height: 90px;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 2px solid #c8a96e;
+    }
+
+    #command-box {
+      width: 100%;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 16px 20px;
+    }
+
+    #command-box label {
+      display: block;
+      font-size: 0.75rem;
+      color: #666;
+      margin-bottom: 8px;
+      letter-spacing: 0.08em;
+    }
+
+    #command-text {
+      font-size: 0.88rem;
+      color: #ddd;
+      line-height: 1.8;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    #copy-btn {
+      margin-top: 16px;
+      padding: 10px 28px;
+      background: #c8a96e;
+      color: #0f0f0f;
+      border: none;
+      border-radius: 4px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: background 0.2s;
+    }
+
+    #copy-btn:hover { background: #dfc07f; }
+    #copy-btn.copied { background: #4caf7a; }
+
+    #restart-btn {
+      padding: 8px 20px;
+      background: transparent;
+      color: #666;
+      border: 1px solid #333;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+    }
+
+    #restart-btn:hover { border-color: #666; color: #ccc; }
+
+    #error-msg {
+      color: #e87070;
+      font-size: 0.85rem;
+      text-align: center;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>SUNO PROMPT GENERATOR</h1>
+
+  <div id="progress"></div>
+
+  <!-- 選択画面 -->
+  <div id="grid"></div>
+
+  <div id="selected-strip"></div>
+
+  <p id="error-msg"></p>
+
+  <!-- 結果画面 -->
+  <div id="result">
+    <h2>SELECTED IMAGES</h2>
+    <div id="selected-images"></div>
+
+    <div id="command-box">
+      <label>このプロンプトをClaude CLIにコピペしてください:</label>
+      <div id="command-text"></div>
+    </div>
+
+    <button id="copy-btn" onclick="copyCommand()">プロンプトをコピー</button>
+    <button id="restart-btn" onclick="restart()">最初からやり直す</button>
+  </div>
+
+  <script>
+    const TOTAL_ROUNDS = 5;
+
+    let similarityMap = {};
+    let initialSet = [];
+    let round = 0;
+    let selectedHistory = [];   // 選択した画像のファイル名（順番に）
+    let shownHistory = new Set(); // これまで表示した画像（重複防止）
+    let currentChoices = [];
+
+    // ---------- 初期化 ----------
+    async function init() {
+      try {
+        const [simRes, initRes] = await Promise.all([
+          fetch("data/similarity_map.json"),
+          fetch("data/initial_set.json"),
+        ]);
+
+        if (!simRes.ok || !initRes.ok) throw new Error("JSONの読み込みに失敗");
+
+        similarityMap = await simRes.json();
+        initialSet = await initRes.json();
+      } catch (e) {
+        showError("data/ フォルダのJSONが見つかりません。まず scripts/embed_images.py を実行してください。");
+        return;
+      }
+
+      buildProgress();
+      buildStrip();
+      startRound(initialSet);
+    }
+
+    // ---------- プログレスドット ----------
+    function buildProgress() {
+      const prog = document.getElementById("progress");
+      prog.innerHTML = "";
+      for (let i = 0; i < TOTAL_ROUNDS; i++) {
+        const d = document.createElement("div");
+        d.className = "dot" + (i === 0 ? " current" : "");
+        d.id = `dot-${i}`;
+        prog.appendChild(d);
+      }
+    }
+
+    function updateProgress() {
+      for (let i = 0; i < TOTAL_ROUNDS; i++) {
+        const d = document.getElementById(`dot-${i}`);
+        if (i < selectedHistory.length) d.className = "dot filled";
+        else if (i === selectedHistory.length) d.className = "dot current";
+        else d.className = "dot";
+      }
+    }
+
+    // ---------- 選択済みサムネイル ----------
+    function buildStrip() {
+      const strip = document.getElementById("selected-strip");
+      strip.innerHTML = "";
+      for (let i = 0; i < TOTAL_ROUNDS; i++) {
+        const img = document.createElement("img");
+        img.className = "thumb";
+        img.id = `thumb-${i}`;
+        strip.appendChild(img);
+      }
+    }
+
+    function addThumb(filename) {
+      const img = document.getElementById(`thumb-${selectedHistory.length - 1}`);
+      img.src = `images/${filename}`;
+      img.alt = filename;
+      requestAnimationFrame(() => img.classList.add("show"));
+    }
+
+    // ---------- ラウンド表示 ----------
+    function startRound(choices) {
+      currentChoices = choices.slice(0, 4);
+      currentChoices.forEach(f => shownHistory.add(f));
+
+      const grid = document.getElementById("grid");
+      grid.innerHTML = "";
+
+      currentChoices.forEach(filename => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.onclick = () => selectImage(filename, card);
+
+        const img = document.createElement("img");
+        img.src = `images/${filename}`;
+        img.alt = filename;
+        img.loading = "lazy";
+
+        const overlay = document.createElement("div");
+        overlay.className = "overlay";
+
+        card.appendChild(img);
+        card.appendChild(overlay);
+        grid.appendChild(card);
+      });
+    }
+
+    // ---------- 画像選択 ----------
+    function selectImage(filename, card) {
+      // 選択アニメーション
+      document.querySelectorAll(".card").forEach(c => c.classList.remove("selected"));
+      card.classList.add("selected");
+
+      selectedHistory.push(filename);
+      addThumb(filename);
+      updateProgress();
+
+      if (selectedHistory.length >= TOTAL_ROUNDS) {
+        setTimeout(showResult, 400);
+        return;
+      }
+
+      // 次の4択を similarity_map から取得（表示済みを除外）
+      const similar = similarityMap[filename] || [];
+      const nextChoices = similar.filter(f => !shownHistory.has(f));
+
+      if (nextChoices.length < 4) {
+        // 全候補を使い切った場合は全画像から補充
+        const allImages = Object.keys(similarityMap);
+        const fallback = allImages.filter(f => !shownHistory.has(f));
+        nextChoices.push(...fallback);
+      }
+
+      setTimeout(() => startRound(nextChoices), 300);
+    }
+
+    // ---------- 結果画面 ----------
+    function showResult() {
+      document.getElementById("grid").style.display = "none";
+      document.getElementById("selected-strip").style.display = "none";
+      document.getElementById("progress").style.display = "none";
+
+      const resultEl = document.getElementById("result");
+      resultEl.style.display = "flex";
+
+      // 選択画像を表示
+      const imgContainer = document.getElementById("selected-images");
+      imgContainer.innerHTML = "";
+      selectedHistory.forEach(f => {
+        const img = document.createElement("img");
+        img.src = `images/${f}`;
+        img.alt = f;
+        imgContainer.appendChild(img);
+      });
+
+      // Claude CLI 用プロンプト生成
+      const imageRefs = selectedHistory.map(f => `@images/${f}`).join(" ");
+      const prompt = `以下の画像群の雰囲気・色彩・テクスチャ・感情を総合的に分析して、Suno AIに投げるための音楽生成プロンプトを作成してください。\n\n${imageRefs}\n\n出力形式（英語）:\n- genre:\n- mood:\n- instruments:\n- tempo:\n- texture:\n\n最後に上記をまとめた1〜2行のSunoプロンプト文字列も出力してください。歌詞なし（instrumental）。`;
+      document.getElementById("command-text").textContent = prompt;
+    }
+
+    function copyCommand() {
+      const cmd = document.getElementById("command-text").textContent;
+      navigator.clipboard.writeText(cmd).then(() => {
+        const btn = document.getElementById("copy-btn");
+        btn.textContent = "コピーしました!";
+        btn.classList.add("copied");
+        setTimeout(() => {
+          btn.textContent = "コマンドをコピー";
+          btn.classList.remove("copied");
+        }, 2000);
+      });
+    }
+
+    function restart() {
+      round = 0;
+      selectedHistory = [];
+      shownHistory = new Set();
+      currentChoices = [];
+
+      document.getElementById("result").style.display = "none";
+      document.getElementById("grid").style.display = "grid";
+      document.getElementById("selected-strip").style.display = "flex";
+      document.getElementById("progress").style.display = "flex";
+
+      buildProgress();
+      buildStrip();
+      startRound(initialSet);
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error-msg");
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    // ---------- 起動 ----------
+    init();
+  </script>
+</body>
+</html>
